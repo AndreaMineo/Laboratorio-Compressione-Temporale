@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Laboratorio Guidato: Compressione Temporale</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .px-cell {
+      transition: transform 0.1s ease, box-shadow 0.1s ease;
+    }
+    .px-cell:hover {
+      transform: scale(1.06);
+      z-index: 5;
+      box-shadow: 0 0 0 2px #0d9488;
+    }
+    .diff-ring {
+      box-shadow: inset 0 0 0 3px #f97316;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-slate-900 text-white shadow-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div>
+        <span class="mono text-xs uppercase tracking-widest text-teal-400 font-bold">Esplorazione Guidata • Grayscale 4×4 • 4 fps</span>
+        <h1 class="text-xl sm:text-2xl font-bold mt-0.5">Compressione Temporale: I-Frame e P-Frame</h1>
+      </div>
+      <nav class="flex bg-slate-800 p-1 rounded-xl self-start sm:self-auto" aria-label="Schede laboratorio">
+        <button id="tab-explore" onclick="switchTab('explore')" class="px-4 py-2 rounded-lg text-sm font-semibold bg-teal-600 text-white transition">
+          1. Esplora i Frame
+        </button>
+        <button id="tab-reconstruct" onclick="switchTab('reconstruct')" class="px-4 py-2 rounded-lg text-sm font-semibold text-slate-300 hover:text-white transition">
+          2. Ricostruisci il Video
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-grow space-y-6">
+
+    <!-- SCHEDA 1: ESPLORA I FRAME E LE DIFFERENZE -->
+    <section id="section-explore" class="space-y-6">
+
+      <!-- Barra scelta video -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-bold text-slate-500 uppercase mr-1">Sequenza Video:</span>
+          <button id="vbtn-ball" onclick="loadVideo('ball')" class="vbtn px-3.5 py-2 rounded-xl text-sm font-semibold border border-teal-300 bg-teal-50 text-teal-900 transition">
+            ● Pallina in movimento
+          </button>
+          <button id="vbtn-blink" onclick="loadVideo('blink')" class="vbtn px-3.5 py-2 rounded-xl text-sm font-semibold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition">
+            ☀ Luce lampeggiante
+          </button>
+          <button id="vbtn-drop" onclick="loadVideo('drop')" class="vbtn px-3.5 py-2 rounded-xl text-sm font-semibold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition">
+            ↓ Goccia che cade
+          </button>
+        </div>
+        <div class="mono text-xs bg-slate-100 text-slate-600 px-3 py-1.5 rounded-lg self-start sm:self-auto">
+          4 frame • 1 secondo • 128 bit/frame non compresso
+        </div>
+      </div>
+
+      <!-- Player + Estrazione Frame -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- Player -->
+        <div class="lg:col-span-4 bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-col items-center gap-4">
+          <div class="w-full flex items-center justify-between">
+            <h2 class="font-bold text-slate-800">Player Video</h2>
+            <span id="player-status" class="mono text-xs font-bold text-teal-700">Frame 1 / 4</span>
+          </div>
+
+          <div id="main-player" class="w-48 h-48 grid grid-cols-4 gap-1.5 p-2.5 bg-slate-100 rounded-2xl border border-slate-300">
+            <!-- Generato via JS -->
+          </div>
+
+          <div class="w-full flex gap-2">
+            <button id="btn-play" onclick="toggleMainPlay()" class="flex-1 bg-teal-600 hover:bg-teal-700 text-white font-semibold py-2.5 px-4 rounded-xl text-sm transition">
+              ▶ Play
+            </button>
+            <button onclick="extractFrames()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-white font-semibold py-2.5 px-4 rounded-xl text-sm transition">
+              Estrai Frame
+            </button>
+          </div>
+          <p class="text-xs text-slate-500 text-center">
+            Premi <b>Play</b> per vedere il movimento, poi clicca <b>Estrai Frame</b> per analizzare le singole immagini.
+          </p>
+        </div>
+
+        <!-- Frame estratti -->
+        <div class="lg:col-span-8 bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h2 class="font-bold text-slate-800">Frame Estratti (valori grayscale)</h2>
+            <span class="text-xs text-slate-500">Palette: <b class="mono">0</b> nero • <b class="mono">128</b> grigio • <b class="mono">255</b> bianco</span>
+          </div>
+
+          <div id="extracted-frames-container" class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div class="col-span-2 sm:col-span-4 py-10 text-center text-sm text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-300">
+              Premi <b>Estrai Frame</b> nel player per visualizzare tutti e 4 i fotogrammi.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Comparatore di due frame consecutivi + Domande stimolo -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- Confronto Frame -->
+        <div class="lg:col-span-7 bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="font-bold text-slate-800">Confronta due frame consecutivi</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Osserva quali pixel restano uguali e quali cambiano.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <select id="pair-select" onchange="updateComparator()" class="bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold text-slate-800">
+                <option value="0">Frame 1 → Frame 2</option>
+                <option value="1">Frame 2 → Frame 3</option>
+                <option value="2">Frame 3 → Frame 4</option>
+              </select>
+              <button onclick="toggleHighlightDiff()" id="btn-highlight" class="px-3 py-2 rounded-xl text-xs font-semibold border border-orange-300 bg-orange-50 text-orange-800 hover:bg-orange-100 transition">
+                Evidenzia differenze
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-2">
+            <div class="flex flex-col items-center gap-2">
+              <span id="comp-label-a" class="mono text-xs font-bold text-slate-600 uppercase">Frame 1 (precedente)</span>
+              <div id="comp-grid-a" class="w-48 h-48 grid grid-cols-4 gap-1 p-2 bg-slate-100 rounded-xl border border-slate-300"></div>
+            </div>
+            <div class="flex flex-col items-center gap-2">
+              <span id="comp-label-b" class="mono text-xs font-bold text-teal-700 uppercase">Frame 2 (successivo)</span>
+              <div id="comp-grid-b" class="w-48 h-48 grid grid-cols-4 gap-1 p-2 bg-slate-100 rounded-xl border border-teal-300"></div>
+            </div>
+          </div>
+
+          <!-- Taccuino Delta -->
+          <div class="pt-4 border-t border-slate-200 space-y-3">
+            <label for="delta-input" class="block text-sm font-semibold text-slate-800">
+              Scrivi solo i pixel che cambiano tra i due frame:
+            </label>
+            <p class="text-xs text-slate-500">
+              Formato: <span class="mono">riga,colonna,nuovo_valore</span> (una modifica per riga, es. <span class="mono">2,1,255</span>).
+            </p>
+            <div class="flex flex-col sm:flex-row gap-3">
+              <textarea id="delta-input" rows="3" class="mono flex-1 p-3 rounded-xl border border-slate-300 bg-slate-50 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500" placeholder="2,1,255&#10;2,2,0"></textarea>
+              <button onclick="checkDelta()" class="bg-teal-600 hover:bg-teal-700 text-white font-semibold px-5 py-3 rounded-xl text-sm transition self-stretch sm:self-auto">
+                Verifica e<br class="hidden sm:inline" /> calcola bit
+              </button>
+            </div>
+            <div id="delta-feedback" class="hidden p-3 rounded-xl text-sm font-medium"></div>
+
+            <!-- Confronto bit -->
+            <div id="delta-bits" class="grid grid-cols-3 gap-3 pt-1">
+              <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <span class="block text-[11px] font-bold uppercase text-slate-500">Intero (16 px × 8 bit)</span>
+                <span class="mono text-base font-bold text-slate-800">128 bit</span>
+              </div>
+              <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <span class="block text-[11px] font-bold uppercase text-slate-500">Delta (12 bit/modifica)</span>
+                <span id="delta-bits-comp" class="mono text-base font-bold text-slate-400">- bit</span>
+              </div>
+              <div id="delta-bits-card" class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <span class="block text-[11px] font-bold uppercase text-slate-500">Risparmio</span>
+                <span id="delta-bits-save" class="mono text-base font-bold text-slate-400">-</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Domande stimolo -->
+        <div class="lg:col-span-5 bg-teal-50 border border-teal-200 rounded-2xl p-5 space-y-3">
+          <h2 class="font-bold text-teal-900 text-sm uppercase tracking-wider">Domande stimolo</h2>
+          <ol class="text-sm text-teal-950 space-y-3 list-decimal list-inside leading-relaxed">
+            <li>
+              Confronta <b>Frame 1</b> e <b>Frame 2</b>: quanti pixel su 16 sono rimasti identici?
+            </li>
+            <li>
+              Per memorizzare il secondo frame, ha senso riscrivere anche tutti i pixel che non cambiano?
+            </li>
+            <li>
+              Per i soli pixel che cambiano, basta scrivere il <i>nuovo valore</i> oppure serve anche la <b>posizione (riga, colonna)</b>? Perché?
+            </li>
+            <li>
+              Se il <b>Frame 1 (I-frame)</b> viene salvato per intero e i successivi (<b>P-frame</b>) salvano solo le differenze, cosa succede se perdiamo il Frame 1?
+            </li>
+          </ol>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- SCHEDA 2: RICOSTRUISCI IL VIDEO DALLA RAPPRESENTAZIONE COMPRESSA -->
+    <section id="section-reconstruct" class="hidden space-y-6">
+      <div class="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-200 space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="font-bold text-xl text-slate-800">Ricostruisci il Video (I-frame + P-frame)</h2>
+            <p class="text-sm text-slate-600 mt-1">
+              Scegli uno degli stessi 3 video della prima scheda, disegna il <b>Frame 1 (I-frame)</b> pixel per pixel, poi scrivi solo le <b>differenze</b> per i frame 2, 3 e 4.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="recon-video-select" onchange="initReconFromVideo(this.value)" class="bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold text-slate-800">
+              <option value="ball">● Pallina in movimento</option>
+              <option value="blink">☀ Luce lampeggiante</option>
+              <option value="drop">↓ Goccia che cade</option>
+            </select>
+            <button onclick="initReconFromVideo(document.getElementById('recon-video-select').value)" class="bg-slate-800 hover:bg-slate-700 text-white text-sm font-semibold px-4 py-2 rounded-xl transition">
+              Azzera
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <!-- I-frame editabile -->
+          <div class="lg:col-span-5 bg-slate-50 rounded-2xl p-5 border border-slate-200 space-y-4">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-slate-800 text-sm">1. Disegna il Frame 1 (I-frame)</h3>
+              <span class="mono text-[11px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-bold">16 pixel</span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-bold text-slate-600 uppercase">Pennello:</span>
+              <button onclick="setReconBrush(0)" id="rbrush-0" class="rbrush-btn px-3 py-1 rounded-lg border-2 border-teal-500 bg-[#000000] text-white mono text-xs font-bold">0</button>
+              <button onclick="setReconBrush(128)" id="rbrush-128" class="rbrush-btn px-3 py-1 rounded-lg border-2 border-slate-300 bg-[#808080] text-white mono text-xs font-bold">128</button>
+              <button onclick="setReconBrush(255)" id="rbrush-255" class="rbrush-btn px-3 py-1 rounded-lg border-2 border-slate-300 bg-[#FFFFFF] text-slate-900 mono text-xs font-bold">255</button>
+            </div>
+
+            <div id="recon-iframe-grid" class="grid grid-cols-4 gap-1.5 max-w-[260px] mx-auto">
+              <!-- Generato via JS -->
+            </div>
+
+            <p class="text-xs text-slate-500 text-center">
+              Clicca sui pixel per impostare il valore di grigio del fotogramma iniziale.
+            </p>
+          </div>
+
+          <!-- P-frame textareas -->
+          <div class="lg:col-span-7 space-y-4">
+            <h3 class="font-bold text-slate-800 text-sm">2. Inserisci solo le differenze per i frame successivi</h3>
+            <p class="text-xs text-slate-500">
+              Formato: <span class="mono">riga,colonna,nuovo_valore</span> (una modifica per riga, es. <span class="mono">2,1,255</span>). Se un frame è identico al precedente, lascia vuoto.
+            </p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
+                <label for="recon-p2" class="mono text-xs font-bold text-teal-700 block">P-Frame 2 (da F1)</label>
+                <textarea id="recon-p2" rows="4" class="mono w-full p-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500" placeholder="2,1,255&#10;2,2,0"></textarea>
+              </div>
+              <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
+                <label for="recon-p3" class="mono text-xs font-bold text-teal-700 block">P-Frame 3 (da F2)</label>
+                <textarea id="recon-p3" rows="4" class="mono w-full p-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500" placeholder="2,2,255&#10;2,3,0"></textarea>
+              </div>
+              <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
+                <label for="recon-p4" class="mono text-xs font-bold text-teal-700 block">P-Frame 4 (da F3)</label>
+                <textarea id="recon-p4" rows="4" class="mono w-full p-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500" placeholder="2,3,255&#10;2,4,0"></textarea>
+              </div>
+            </div>
+
+            <button onclick="generateAndVerifyVideo()" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-semibold py-2.5 px-4 rounded-xl transition">
+              ▶ Genera Video e Verifica
+            </button>
+            <div id="recon-feedback" class="hidden p-3 rounded-xl text-sm font-medium"></div>
+          </div>
+        </div>
+
+        <!-- Confronto video finale -->
+        <div id="recon-player-wrap" class="hidden pt-5 border-t border-slate-200 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h3 class="font-bold text-slate-800">Confronto Video: Originale vs Generato dai tuoi dati</h3>
+            <span id="recon-player-status" class="mono text-xs font-bold text-teal-700">Frame 1 / 4 • 4 fps</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-xl mx-auto">
+            <div class="flex flex-col items-center gap-2">
+              <span class="mono text-xs font-bold text-slate-600 uppercase">Video Originale</span>
+              <div id="recon-orig-player" class="w-40 h-40 grid grid-cols-4 gap-1 p-2 bg-slate-100 rounded-xl border border-slate-300"></div>
+            </div>
+            <div class="flex flex-col items-center gap-2">
+              <span class="mono text-xs font-bold text-teal-700 uppercase">Video Generato</span>
+              <div id="recon-gen-player" class="w-40 h-40 grid grid-cols-4 gap-1 p-2 bg-slate-100 rounded-xl border border-teal-300"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    const SIZE = 4;
+
+    // 3 sequenze video 4x4 grayscale a 4 fps
+    const VIDEOS = {
+      ball: {
+        name: 'Pallina in movimento',
+        fps: 4,
+        frames: [
+          [
+            [255, 255, 255, 255],
+            [0,   255, 255, 255],
+            [255, 255, 255, 255],
+            [128, 128, 128, 128]
+          ],
+          [
+            [255, 255, 255, 255],
+            [255, 0,   255, 255],
+            [255, 255, 255, 255],
+            [128, 128, 128, 128]
+          ],
+          [
+            [255, 255, 255, 255],
+            [255, 255, 0,   255],
+            [255, 255, 255, 255],
+            [128, 128, 128, 128]
+          ],
+          [
+            [255, 255, 255, 255],
+            [255, 255, 255, 0],
+            [255, 255, 255, 255],
+            [128, 128, 128, 128]
+          ]
+        ]
+      },
+      blink: {
+        name: 'Luce lampeggiante',
+        fps: 4,
+        frames: [
+          [
+            [255, 255, 255, 255],
+            [255, 0,   0,   255],
+            [255, 0,   0,   255],
+            [255, 255, 255, 255]
+          ],
+          [
+            [255, 255, 255, 255],
+            [255, 128, 128, 255],
+            [255, 128, 128, 255],
+            [255, 255, 255, 255]
+          ],
+          [
+            [255, 255, 255, 255],
+            [255, 255, 255, 255],
+            [255, 255, 255, 255],
+            [255, 255, 255, 255]
+          ],
+          [
+            [255, 255, 255, 255],
+            [255, 0,   0,   255],
+            [255, 0,   0,   255],
+            [255, 255, 255, 255]
+          ]
+        ]
+      },
+      drop: {
+        name: 'Goccia che cade',
+        fps: 4,
+        frames: [
+          [
+            [255, 0,   255, 255],
+            [255, 255, 255, 255],
+            [255, 255, 255, 255],
+            [128, 128, 128, 128]
+          ],
+          [
+            [255, 255, 255, 255],
+            [255, 0,   255, 255],
+            [255, 255, 255, 255],
+            [128, 128, 128, 128]
+          ],
+          [
+            [255, 255, 255, 255],
+            [255, 255, 255, 255],
+            [255, 0,   255, 255],
+            [128, 128, 128, 128]
+          ],
+          [
+            [255, 255, 255, 255],
+            [255, 255, 255, 255],
+            [255, 255, 255, 255],
+            [128, 0,   128, 128]
+          ]
+        ]
+      }
+    };
+
+    // Stato Scheda 1
+    let currentVideoKey = 'ball';
+    let mainPlayTimer = null;
+    let mainPlayIndex = 0;
+    let highlightDiff = false;
+
+    // Stato Scheda 2
+    let reconVideoKey = 'ball';
+    let reconIFrame = Array.from({ length: SIZE }, () => Array(SIZE).fill(255));
+    let reconBrush = 0;
+    let reconPlayTimer = null;
+    let reconPlayIndex = 0;
+    let reconGeneratedFrames = [];
+
+    function textColor(v) {
+      return v < 150 ? 'text-white' : 'text-slate-900';
+    }
+
+    function switchTab(tab) {
+      const sExp = document.getElementById('section-explore');
+      const sRec = document.getElementById('section-reconstruct');
+      const tExp = document.getElementById('tab-explore');
+      const tRec = document.getElementById('tab-reconstruct');
+
+      if (tab === 'explore') {
+        sExp.classList.remove('hidden');
+        sRec.classList.add('hidden');
+        tExp.classList.add('bg-teal-600', 'text-white');
+        tExp.classList.remove('text-slate-300');
+        tRec.classList.remove('bg-teal-600', 'text-white');
+        tRec.classList.add('text-slate-300');
+      } else {
+        stopMainPlay();
+        sExp.classList.add('hidden');
+        sRec.classList.remove('hidden');
+        tRec.classList.add('bg-teal-600', 'text-white');
+        tRec.classList.remove('text-slate-300');
+        tExp.classList.remove('bg-teal-600', 'text-white');
+        tExp.classList.add('text-slate-300');
+      }
+    }
+
+    function renderMiniGrid(container, frame, showNumbers = true, diffAgainst = null) {
+      container.innerHTML = '';
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          const v = frame[r][c];
+          const isDiff = diffAgainst && diffAgainst[r][c] !== v;
+          const cell = document.createElement('div');
+          cell.className = `aspect-square rounded-md border border-slate-300 flex items-center justify-center mono text-[10px] font-bold select-none ${textColor(v)} ${isDiff ? 'diff-ring' : ''}`;
+          cell.style.backgroundColor = `rgb(${v},${v},${v})`;
+          if (showNumbers) cell.textContent = v;
+          container.appendChild(cell);
+        }
+      }
+    }
+
+    // --- SCHEDA 1 ---
+    function stopMainPlay() {
+      if (mainPlayTimer) {
+        clearInterval(mainPlayTimer);
+        mainPlayTimer = null;
+      }
+      const btn = document.getElementById('btn-play');
+      if (btn) btn.textContent = '▶ Play';
+    }
+
+    function toggleMainPlay() {
+      if (mainPlayTimer) {
+        stopMainPlay();
+        return;
+      }
+      document.getElementById('btn-play').textContent = '⏸ Pausa';
+      const frames = VIDEOS[currentVideoKey].frames;
+      mainPlayTimer = setInterval(() => {
+        mainPlayIndex = (mainPlayIndex + 1) % frames.length;
+        renderMiniGrid(document.getElementById('main-player'), frames[mainPlayIndex], false);
+        document.getElementById('player-status').textContent = `Frame ${mainPlayIndex + 1} / ${frames.length}`;
+      }, 1000 / VIDEOS[currentVideoKey].fps);
+    }
+
+    function loadVideo(key) {
+      stopMainPlay();
+      currentVideoKey = key;
+      mainPlayIndex = 0;
+
+      document.querySelectorAll('.vbtn').forEach(b => {
+        b.classList.remove('border-teal-300', 'bg-teal-50', 'text-teal-900');
+        b.classList.add('border-slate-200', 'bg-slate-50', 'text-slate-700');
+      });
+      const active = document.getElementById(`vbtn-${key}`);
+      active.classList.remove('border-slate-200', 'bg-slate-50', 'text-slate-700');
+      active.classList.add('border-teal-300', 'bg-teal-50', 'text-teal-900');
+
+      const frames = VIDEOS[key].frames;
+      renderMiniGrid(document.getElementById('main-player'), frames[0], false);
+      document.getElementById('player-status').textContent = `Frame 1 / ${frames.length}`;
+
+      document.getElementById('delta-input').value = '';
+      document.getElementById('delta-feedback').classList.add('hidden');
+      resetDeltaBits();
+      extractFrames();
+      updateComparator();
+    }
+
+    function extractFrames() {
+      const container = document.getElementById('extracted-frames-container');
+      container.innerHTML = '';
+      const frames = VIDEOS[currentVideoKey].frames;
+
+      frames.forEach((frame, idx) => {
+        const card = document.createElement('div');
+        card.className = 'bg-slate-50 rounded-xl p-3 border border-slate-200 flex flex-col items-center gap-2';
+
+        const label = document.createElement('span');
+        label.className = `mono text-xs font-bold px-2 py-0.5 rounded-full ${idx === 0 ? 'bg-amber-100 text-amber-800' : 'bg-teal-100 text-teal-800'}`;
+        label.textContent = idx === 0 ? 'F1 (I-frame)' : `F${idx + 1} (P-frame)`;
+
+        const grid = document.createElement('div');
+        grid.className = 'w-full max-w-[140px] grid grid-cols-4 gap-0.5';
+        renderMiniGrid(grid, frame, true);
+
+        card.appendChild(label);
+        card.appendChild(grid);
+        container.appendChild(card);
+      });
+    }
+
+    function toggleHighlightDiff() {
+      highlightDiff = !highlightDiff;
+      const btn = document.getElementById('btn-highlight');
+      if (highlightDiff) {
+        btn.classList.add('bg-orange-500', 'text-white', 'border-orange-500');
+        btn.classList.remove('bg-orange-50', 'text-orange-800', 'border-orange-300');
+      } else {
+        btn.classList.remove('bg-orange-500', 'text-white', 'border-orange-500');
+        btn.classList.add('bg-orange-50', 'text-orange-800', 'border-orange-300');
+      }
+      updateComparator();
+    }
+
+    function updateComparator() {
+      const idx = parseInt(document.getElementById('pair-select').value, 10);
+      const frames = VIDEOS[currentVideoKey].frames;
+      const fA = frames[idx];
+      const fB = frames[idx + 1];
+
+      document.getElementById('comp-label-a').textContent = `Frame ${idx + 1} (precedente)`;
+      document.getElementById('comp-label-b').textContent = `Frame ${idx + 2} (successivo)`;
+
+      renderMiniGrid(document.getElementById('comp-grid-a'), fA, true);
+      renderMiniGrid(document.getElementById('comp-grid-b'), fB, true, highlightDiff ? fA : null);
+
+      document.getElementById('delta-feedback').classList.add('hidden');
+      resetDeltaBits();
+    }
+
+    function resetDeltaBits() {
+      document.getElementById('delta-bits-comp').textContent = '- bit';
+      document.getElementById('delta-bits-comp').className = 'mono text-base font-bold text-slate-400';
+      document.getElementById('delta-bits-save').textContent = '-';
+      document.getElementById('delta-bits-save').className = 'mono text-base font-bold text-slate-400';
+      document.getElementById('delta-bits-card').className = 'bg-slate-50 border border-slate-200 rounded-xl p-3';
+    }
+
+    function parseDeltaText(raw, label) {
+      const lines = raw.trim() ? raw.trim().split('\n').map(l => l.trim()).filter(Boolean) : [];
+      const diffs = [];
+      for (const l of lines) {
+        const m = l.replace(/[() ]/g, '').match(/^(\d+),(\d+),(\d+)$/);
+        if (!m) {
+          return { error: `${label}: formato non valido "${l}". Usa riga,colonna,valore.` };
+        }
+        const r = parseInt(m[1], 10);
+        const c = parseInt(m[2], 10);
+        const v = parseInt(m[3], 10);
+        if (r < 1 || r > SIZE || c < 1 || c > SIZE) {
+          return { error: `${label}: coordinate (${r},${c}) fuori dalla griglia 4×4.` };
+        }
+        diffs.push({ r, c, v });
+      }
+      return { diffs };
+    }
+
+    function checkDelta() {
+      const idx = parseInt(document.getElementById('pair-select').value, 10);
+      const frames = VIDEOS[currentVideoKey].frames;
+      const fA = frames[idx];
+      const fB = frames[idx + 1];
+
+      const fb = document.getElementById('delta-feedback');
+      fb.classList.remove('hidden', 'bg-teal-50', 'text-teal-800', 'bg-rose-50', 'text-rose-800');
+
+      const parsed = parseDeltaText(document.getElementById('delta-input').value, 'Delta');
+      if (parsed.error) {
+        fb.textContent = parsed.error;
+        fb.classList.add('bg-rose-50', 'text-rose-800');
+        resetDeltaBits();
+        return;
+      }
+
+      // Applica i delta dell'utente su fA e confronta con fB
+      const resultFrame = fA.map(row => [...row]);
+      for (const d of parsed.diffs) {
+        resultFrame[d.r - 1][d.c - 1] = d.v;
+      }
+
+      let errors = 0;
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          if (resultFrame[r][c] !== fB[r][c]) errors++;
+        }
+      }
+
+      const compBits = parsed.diffs.length * 12;
+      const origBits = 128;
+      const saved = origBits - compBits;
+      const pct = Math.round((Math.abs(saved) / origBits) * 100);
+
+      document.getElementById('delta-bits-comp').textContent = `${compBits} bit`;
+      document.getElementById('delta-bits-comp').className = 'mono text-base font-bold text-slate-800';
+
+      const card = document.getElementById('delta-bits-card');
+      const saveEl = document.getElementById('delta-bits-save');
+      if (saved >= 0) {
+        card.className = 'bg-teal-50 border border-teal-200 rounded-xl p-3';
+        saveEl.textContent = `-${saved} bit (${pct}%)`;
+        saveEl.className = 'mono text-base font-bold text-teal-700';
+      } else {
+        card.className = 'bg-rose-50 border border-rose-200 rounded-xl p-3';
+        saveEl.textContent = `+${Math.abs(saved)} bit`;
+        saveEl.className = 'mono text-base font-bold text-rose-700';
+      }
+
+      if (errors === 0) {
+        fb.textContent = `Perfetto! Con sole ${parsed.diffs.length} modifiche hai ricostruito esattamente il Frame ${idx + 2}.`;
+        fb.classList.add('bg-teal-50', 'text-teal-800');
+      } else {
+        fb.textContent = `Quasi! Ci sono ancora ${errors} pixel diversi dal Frame ${idx + 2}. Controlla le righe e i valori.`;
+        fb.classList.add('bg-rose-50', 'text-rose-800');
+      }
+    }
+
+    // --- SCHEDA 2: RICOSTRUZIONE VIDEO ---
+    function setReconBrush(v) {
+      reconBrush = v;
+      document.querySelectorAll('.rbrush-btn').forEach(b => {
+        b.classList.remove('border-teal-500', 'ring-2', 'ring-teal-300');
+        b.classList.add('border-slate-300');
+      });
+      const active = document.getElementById(`rbrush-${v}`);
+      active.classList.remove('border-slate-300');
+      active.classList.add('border-teal-500', 'ring-2', 'ring-teal-300');
+    }
+
+    function stopReconPlay() {
+      if (reconPlayTimer) {
+        clearInterval(reconPlayTimer);
+        reconPlayTimer = null;
+      }
+    }
+
+    function initReconFromVideo(key) {
+      stopReconPlay();
+      reconVideoKey = key;
+      reconIFrame = Array.from({ length: SIZE }, () => Array(SIZE).fill(255));
+      document.getElementById('recon-p2').value = '';
+      document.getElementById('recon-p3').value = '';
+      document.getElementById('recon-p4').value = '';
+      document.getElementById('recon-feedback').classList.add('hidden');
+      document.getElementById('recon-player-wrap').classList.add('hidden');
+      renderReconIFrame();
+    }
+
+    function renderReconIFrame() {
+      const g = document.getElementById('recon-iframe-grid');
+      g.innerHTML = '';
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          const v = reconIFrame[r][c];
+          const cell = document.createElement('button');
+          cell.className = `px-cell aspect-square rounded-lg border border-slate-300 flex items-center justify-center mono text-xs font-bold cursor-pointer ${textColor(v)}`;
+          cell.style.backgroundColor = `rgb(${v},${v},${v})`;
+          cell.textContent = v;
+          cell.onclick = () => {
+            reconIFrame[r][c] = reconBrush;
+            renderReconIFrame();
+          };
+          g.appendChild(cell);
+        }
+      }
+    }
+
+    function generateAndVerifyVideo() {
+      stopReconPlay();
+      const fb = document.getElementById('recon-feedback');
+      fb.classList.remove('hidden', 'bg-teal-50', 'text-teal-800', 'bg-rose-50', 'text-rose-800');
+
+      const origFrames = VIDEOS[reconVideoKey].frames;
+      const generated = [reconIFrame.map(row => [...row])];
+
+      for (let f = 2; f <= 4; f++) {
+        const parsed = parseDeltaText(document.getElementById(`recon-p${f}`).value, `P-Frame ${f}`);
+        if (parsed.error) {
+          fb.textContent = parsed.error;
+          fb.classList.add('bg-rose-50', 'text-rose-800');
+          document.getElementById('recon-player-wrap').classList.add('hidden');
+          return;
+        }
+        const nextFrame = generated[generated.length - 1].map(row => [...row]);
+        for (const d of parsed.diffs) {
+          nextFrame[d.r - 1][d.c - 1] = d.v;
+        }
+        generated.push(nextFrame);
+      }
+
+      reconGeneratedFrames = generated;
+      document.getElementById('recon-player-wrap').classList.remove('hidden');
+
+      let totalErrors = 0;
+      const frameErrors = [];
+      for (let f = 0; f < 4; f++) {
+        let errs = 0;
+        for (let r = 0; r < SIZE; r++) {
+          for (let c = 0; c < SIZE; c++) {
+            if (generated[f][r][c] !== origFrames[f][r][c]) errs++;
+          }
+        }
+        totalErrors += errs;
+        if (errs > 0) frameErrors.push(`F${f + 1} (${errs} px)`);
+      }
+
+      if (totalErrors === 0) {
+        fb.textContent = `Perfetto! Il video generato corrisponde esattamente a "${VIDEOS[reconVideoKey].name}".`;
+        fb.classList.add('bg-teal-50', 'text-teal-800');
+      } else {
+        fb.textContent = `Differenze rilevate rispetto all'originale in: ${frameErrors.join(', ')}. Controlla il confronto qui sotto!`;
+        fb.classList.add('bg-rose-50', 'text-rose-800');
+      }
+
+      reconPlayIndex = 0;
+      const renderPair = () => {
+        renderMiniGrid(document.getElementById('recon-orig-player'), origFrames[reconPlayIndex], false);
+        renderMiniGrid(document.getElementById('recon-gen-player'), reconGeneratedFrames[reconPlayIndex], false);
+        document.getElementById('recon-player-status').textContent = `Frame ${reconPlayIndex + 1} / 4 • 4 fps`;
+      };
+      renderPair();
+      reconPlayTimer = setInterval(() => {
+        reconPlayIndex = (reconPlayIndex + 1) % 4;
+        renderPair();
+      }, 1000 / VIDEOS[reconVideoKey].fps);
+    }
+
+    // Avvio iniziale
+    window.onload = function () {
+      loadVideo('ball');
+      setReconBrush(0);
+      initReconFromVideo('ball');
+    };
+  </script>
+</body>
+</html>
