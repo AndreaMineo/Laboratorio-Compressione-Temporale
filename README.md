@@ -1,4 +1,4 @@
-🎞️ Laboratorio Guidato: Compressione Temporale (I-Frame e P-Frame)
+🎞️ ##Laboratorio Guidato: Compressione Temporale (I-Frame e P-Frame)
 Questo repository contiene la web app interattiva per un'attività didattica di esplorazione guidata dedicata alla compressione temporale nei video digitali tramite Frame Differencing (Delta Coding).
 L'obiettivo dell'attività è permettere agli studenti di scoprire in autonomia perché nei video non conviene salvare ogni fotogramma per intero, arrivando a costruire i concetti di I-frame (fotogramma chiave completo) e P-frame (sola codifica delle differenze rispetto al frame precedente).
 ---
